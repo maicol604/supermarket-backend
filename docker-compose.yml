@@ -1,0 +1,28 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    restart: unless-stopped
+    command: >
+      sh -c "
+        while true; do
+          echo '[scheduler] Ejecutando...';
+          python scheduler.py || true;
+          echo '[scheduler] Próxima ejecución en 1h...';
+          sleep 3600;
+        done
+      "
