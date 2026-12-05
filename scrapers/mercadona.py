@@ -3,7 +3,6 @@ import asyncio
 from typing import Any
 from .base import BaseScraper
 from .adapters import adapt_mercadona_product
-import app.database as db
 from app.logger import get_logger
 
 logger = get_logger(__name__)
@@ -118,9 +117,7 @@ class MercadonaScraper(BaseScraper):
         for row in rows:
             key = (
                 row.get("supermarket_id"),
-                row.get("name"),
-                row.get("unit_amount"),
-                row.get("unit"),
+                row.get("source_product_id"),
             )
             if key in seen:
                 duplicates += 1
@@ -142,12 +139,7 @@ class MercadonaScraper(BaseScraper):
         if not rows:
             return
         try:
-            await db.supabase_execute(
-                db.supabase.table("products").upsert(
-                    rows,
-                    on_conflict="supermarket_id, name, unit_amount, unit",
-                )
-            )
+            await self.persist_catalog_batch(1, rows)
             logger.info(f"[Mercadona] Upserted batch of {len(rows)} products")
         except Exception as exc:
             logger.error(f"[Mercadona] Error upserting batch: {exc}")

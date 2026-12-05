@@ -1,19 +1,20 @@
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import products, supermarkets, scraping
-from bot.telegram_bot import start_bot, stop_bot
-from app.logger import get_logger
-
-logger = get_logger(__name__)
+from app import database
+from app.catalog.maintenance import reclassify_existing_products
+from app.routers import products, promotions, supermarkets, scraping
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Arranca el bot de Telegram junto con la API y lo detiene al cerrar."""
-    await start_bot()
-    yield
-    await stop_bot()
+async def lifespan(_app: FastAPI):
+    await database.connect_db()
+    try:
+        await reclassify_existing_products()
+        yield
+    finally:
+        await database.close_db()
 
 
 app = FastAPI(
@@ -31,6 +32,7 @@ app.add_middleware(
 )
 
 app.include_router(products.router, prefix="/api")
+app.include_router(promotions.router, prefix="/api")
 app.include_router(supermarkets.router, prefix="/api")
 app.include_router(scraping.router, prefix="/api")
 

@@ -1,28 +1,61 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Run python scripts/start_local.py}
+      POSTGRES_USER: ${POSTGRES_USER:?Run python scripts/start_local.py}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/start_local.py}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/docker_init_auth.sh:/docker-entrypoint-initdb.d/00-auth.sh:ro
+      - ./setup_db.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      - ./migrations/20261205_normalized_catalog.sql:/docker-entrypoint-initdb.d/20-catalog.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   api:
     build:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SCRAPE_INTERVAL_HOURS: ${SCRAPE_INTERVAL_HOURS:-168}
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   scheduler:
     build:
       context: .
       dockerfile: Dockerfile
-    env_file:
-      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SCRAPE_INTERVAL_HOURS: ${SCRAPE_INTERVAL_HOURS:-168}
     restart: unless-stopped
     command: >
       sh -c "
         while true; do
           echo '[scheduler] Ejecutando...';
           python scheduler.py || true;
-          echo '[scheduler] Próxima ejecución en 1h...';
+          echo '[scheduler] Próxima comprobación en 1h...';
           sleep 3600;
         done
       "
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

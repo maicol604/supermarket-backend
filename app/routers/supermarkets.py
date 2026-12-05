@@ -9,8 +9,9 @@ logger = get_logger(__name__)
 @router.get("/supermarkets")
 async def list_supermarkets():
     try:
-        res = await db.supabase_execute(db.supabase.table("supermarkets").select("*"))
-        return res.data
+        return [dict(row) for row in await db.fetch(
+            "SELECT * FROM supermarkets ORDER BY id"
+        )]
     except ConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception as exc:

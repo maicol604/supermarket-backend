@@ -6,9 +6,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Instalar Chromium y todas las dependencias del sistema que necesita Playwright
-RUN playwright install --with-deps chromium
-
 # Copiar el código fuente
 COPY . .
 

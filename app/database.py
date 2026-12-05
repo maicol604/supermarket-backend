@@ -1,49 +1,68 @@
-import asyncio
-import httpx
-from supabase import create_client, Client
+import asyncpg
+from asyncpg import Pool
+
 from app.config import settings
 from app.logger import get_logger
 
 logger = get_logger(__name__)
+_pool: Pool | None = None
 
 
-def get_supabase_client() -> Client:
+async def connect_db() -> None:
+    global _pool
+    if _pool is not None:
+        return
     try:
-        logger.info(f"Initializing Supabase client with URL: {settings.supabase_url}")
-        return create_client(settings.supabase_url, settings.supabase_service_role_key)
-    except Exception as exc:
-        logger.error(f"Failed to initialize Supabase client: {exc}")
-        raise
+        _pool = await asyncpg.create_pool(
+            dsn=settings.database_url,
+            min_size=1,
+            max_size=10,
+        )
+    except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
+        logger.error("Could not connect to PostgreSQL: %s", exc)
+        raise ConnectionError("Could not connect to PostgreSQL.") from exc
 
 
-supabase: Client = get_supabase_client()
+async def close_db() -> None:
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
 
 
-async def supabase_execute(query_builder):
-    """Ejecuta un query builder de supabase-py en un thread para no bloquear el event loop."""
-    loop = asyncio.get_event_loop()
+def get_pool() -> Pool:
+    if _pool is None:
+        raise RuntimeError("PostgreSQL pool is not initialized.")
+    return _pool
+
+
+async def fetch(query: str, *args):
     try:
-        return await loop.run_in_executor(None, lambda: query_builder.execute())
-    except httpx.ConnectError as exc:
-        logger.error(f"Cannot connect to Supabase ({settings.supabase_url}): {exc}")
-        raise ConnectionError(
-            f"Cannot connect to database at {settings.supabase_url}. "
-            "Check that the URL is correct and that the container/host has internet access."
-        ) from exc
-    except Exception as exc:
-        # PostgREST errors suelen venir como dict con 'message' y 'code'
-        error_msg = str(exc)
-        if hasattr(exc, "json"):
-            try:
-                error_body = exc.json()
-                if isinstance(error_body, dict):
-                    code = error_body.get("code", "unknown")
-                    msg = error_body.get("message", error_msg)
-                    hint = error_body.get("hint")
-                    error_msg = f"[{code}] {msg}"
-                    if hint:
-                        error_msg += f" (hint: {hint})"
-            except Exception:
-                pass
-        logger.error(f"Database query failed: {error_msg}")
-        raise RuntimeError(f"Database error: {error_msg}") from exc
+        return await get_pool().fetch(query, *args)
+    except (asyncpg.PostgresConnectionError, OSError, TimeoutError) as exc:
+        logger.error("PostgreSQL query could not connect: %s", exc)
+        raise ConnectionError("Could not connect to PostgreSQL.") from exc
+
+
+async def fetchrow(query: str, *args):
+    try:
+        return await get_pool().fetchrow(query, *args)
+    except (asyncpg.PostgresConnectionError, OSError, TimeoutError) as exc:
+        logger.error("PostgreSQL query could not connect: %s", exc)
+        raise ConnectionError("Could not connect to PostgreSQL.") from exc
+
+
+async def fetchval(query: str, *args):
+    try:
+        return await get_pool().fetchval(query, *args)
+    except (asyncpg.PostgresConnectionError, OSError, TimeoutError) as exc:
+        logger.error("PostgreSQL query could not connect: %s", exc)
+        raise ConnectionError("Could not connect to PostgreSQL.") from exc
+
+
+async def execute(query: str, *args):
+    try:
+        return await get_pool().execute(query, *args)
+    except (asyncpg.PostgresConnectionError, OSError, TimeoutError) as exc:
+        logger.error("PostgreSQL query could not connect: %s", exc)
+        raise ConnectionError("Could not connect to PostgreSQL.") from exc

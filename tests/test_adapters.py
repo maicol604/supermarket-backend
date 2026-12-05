@@ -27,6 +27,8 @@ def test_adapt_mercadona_product_complete():
     assert result["unit"] == "l"
     assert result["price_per_unit"] == 3.75
     assert result["category"] == "Aceite de oliva"
+    assert result["canonical_name"] == result["name"]
+    assert result["source_product_id"] == "4241"
     assert result["url"] == "https://tienda.mercadona.es/product/4241/aceite-oliva-04o-hacendado-garrafa"
     assert result["image_url"] == "https://prod-mercadona.imgix.net/images/aceite.jpg"
 
@@ -161,6 +163,8 @@ def test_adapt_consum_product_complete():
     assert result["unit"] == "g"
     assert result["price_per_unit"] == 0.40
     assert result["category"] == "Sal"
+    assert result["canonical_amount"] == 1000.0
+    assert result["canonical_unit"] == "g"
     assert result["url"] == "https://tienda.consum.es/es/p/sal-fina-bolsa/7080745"
     assert result["image_url"] == "https://cdn-consum.aktiosdigitalservices.com/tol/consum/media/product/img/300x300/7080745.jpg"
 
@@ -236,3 +240,72 @@ def test_adapt_consum_product_no_unit_in_description():
     assert result["unit_amount"] is None
     assert result["unit"] is None
     assert result["price"] == 5.00
+
+
+def test_adapt_consum_product_captures_promotion_dates_and_source_data():
+    offer = {
+        "promotionId": 801,
+        "promotionType": 0,
+        "shortDescription": "Oferta",
+        "from": "2026-12-01T00:00:00Z",
+        "to": "2026-12-08T00:00:00Z",
+    }
+    raw = {
+        "id": 77,
+        "productData": {"name": "Leche entera", "description": "Leche 1 L"},
+        "priceData": {"prices": [{"value": {"centAmount": 1.2}}]},
+        "offers": [offer],
+    }
+
+    result = adapt_consum_product(raw)
+
+    assert result["_promotions"][0]["source_promotion_id"] == "801"
+    assert result["_promotions"][0]["starts_at"] == "2026-12-01T00:00:00Z"
+    assert result["_promotions"][0]["source_payload"] == offer
+
+
+def test_retailer_category_differences_map_same_poultry_product_to_one_category():
+    mercadona = adapt_mercadona_product(
+        {
+            "id": "m-1",
+            "display_name": "Pollo entero fresco",
+            "price_instructions": {"unit_price": "4.50"},
+        },
+        category_name="Carnes",
+    )
+    consum = adapt_consum_product(
+        {
+            "id": "c-1",
+            "productData": {
+                "name": "Pollo entero fresco",
+                "description": "Pollo entero fresco",
+            },
+            "priceData": {"prices": [{"value": {"centAmount": 4.20}}]},
+            "categories": [{"name": "Aves"}],
+        }
+    )
+
+    assert mercadona["canonical_category"] == consum["canonical_category"]
+    assert mercadona["canonical_category"] == "meat.poultry.fresh"
+
+
+def test_adapt_consum_product_captures_promotion_dates_and_source_data():
+    offer = {
+        "promotionId": 801,
+        "promotionType": 0,
+        "shortDescription": "Oferta",
+        "from": "2026-12-01T00:00:00Z",
+        "to": "2026-12-08T00:00:00Z",
+    }
+    raw = {
+        "id": 77,
+        "productData": {"name": "Leche entera", "description": "Leche 1 L"},
+        "priceData": {"prices": [{"value": {"centAmount": 1.2}}]},
+        "offers": [offer],
+    }
+
+    result = adapt_consum_product(raw)
+
+    assert result["_promotions"][0]["source_promotion_id"] == "801"
+    assert result["_promotions"][0]["starts_at"] == "2026-12-01T00:00:00Z"
+    assert result["_promotions"][0]["source_payload"] == offer

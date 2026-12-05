@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+
 import app.database as db
 from app.logger import get_logger
 
@@ -6,20 +7,30 @@ router = APIRouter(tags=["scraping"])
 logger = get_logger(__name__)
 
 
+def _with_supermarket_name(row):
+    result = dict(row)
+    name = result.pop("supermarket_name", None)
+    result["supermarkets"] = {"name": name} if name is not None else None
+    return result
+
+
 @router.get("/scraping/last")
 async def last_scrapes():
     try:
-        res = await db.supabase_execute(
-            db.supabase.table("scrape_log")
-            .select("*, supermarkets(name)")
-            .order("started_at", desc=True)
-            .limit(10)
+        rows = await db.fetch(
+            """
+            SELECT sl.*, s.name AS supermarket_name
+            FROM scrape_log sl
+            LEFT JOIN supermarkets s ON s.id = sl.supermarket_id
+            ORDER BY sl.started_at DESC
+            LIMIT 10
+            """
         )
-        return res.data
+        return [_with_supermarket_name(row) for row in rows]
     except ConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Unexpected error fetching scrape logs: {exc}")
+        logger.error("Unexpected error fetching scrape logs: %s", exc)
         raise HTTPException(status_code=500, detail="Internal server error fetching scrape logs.")
 
 
@@ -27,26 +38,27 @@ async def last_scrapes():
 async def scraping_status():
     """Devuelve un resumen rápido del estado actual del scraping."""
     try:
-        total_products = await db.supabase_execute(
-            db.supabase.table("products").select("*", count="exact")
-        )
-        last_scrapes = await db.supabase_execute(
-            db.supabase.table("scrape_log")
-            .select("*, supermarkets(name)")
-            .order("started_at", desc=True)
-            .limit(5)
+        total_products = await db.fetchval("SELECT COUNT(*) FROM products")
+        rows = await db.fetch(
+            """
+            SELECT sl.*, s.name AS supermarket_name
+            FROM scrape_log sl
+            LEFT JOIN supermarkets s ON s.id = sl.supermarket_id
+            ORDER BY sl.started_at DESC
+            LIMIT 5
+            """
         )
         return {
-            "total_products": total_products.count if hasattr(total_products, "count") else 0,
-            "last_scrapes": last_scrapes.data,
+            "total_products": total_products or 0,
+            "last_scrapes": [_with_supermarket_name(row) for row in rows],
             "message": (
                 "Products are being processed."
-                if (total_products.count or 0) == 0
+                if not total_products
                 else "Scraping is up to date."
             ),
         }
     except ConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Unexpected error in scraping status: {exc}")
+        logger.error("Unexpected error in scraping status: %s", exc)
         raise HTTPException(status_code=500, detail="Internal server error.")

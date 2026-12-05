@@ -1,6 +1,14 @@
+import os
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import MagicMock
+
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql://test:test@localhost:5432/test",
+)
+
 from app.main import app
 
 
@@ -10,40 +18,27 @@ def client():
 
 
 @pytest.fixture(autouse=True)
-def mock_supabase(monkeypatch):
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-    mock_response.data = []
-    mock_response.count = 0
+def mock_database_lifecycle(monkeypatch):
+    async def no_op():
+        return None
 
-    mock_table = MagicMock()
-    for method in [
-        "select",
-        "insert",
-        "update",
-        "delete",
-        "eq",
-        "neq",
-        "gt",
-        "gte",
-        "lt",
-        "lte",
-        "ilike",
-        "or_",
-        "order",
-        "limit",
-        "range",
-    ]:
-        getattr(mock_table, method).return_value = mock_table
-    mock_table.execute = MagicMock(return_value=mock_response)
+    monkeypatch.setattr("app.database.connect_db", no_op)
+    monkeypatch.setattr("app.database.close_db", no_op)
+    monkeypatch.setattr("app.main.reclassify_existing_products", no_op)
 
-    mock_client.table.return_value = mock_table
-    mock_client.rpc.return_value = mock_table
 
-    monkeypatch.setattr("app.database.supabase", mock_client)
-
-    async def async_execute(query_builder):
-        return mock_response
-
-    monkeypatch.setattr("app.database.supabase_execute", async_execute)
-    return mock_client
+@pytest.fixture
+def mock_database(monkeypatch):
+    database = type(
+        "MockDatabase",
+        (),
+        {
+            "fetch": AsyncMock(return_value=[]),
+            "fetchrow": AsyncMock(return_value=None),
+            "fetchval": AsyncMock(return_value=0),
+            "execute": AsyncMock(return_value="OK"),
+        },
+    )()
+    for method in ("fetch", "fetchrow", "fetchval", "execute"):
+        monkeypatch.setattr(f"app.database.{method}", getattr(database, method))
+    return database

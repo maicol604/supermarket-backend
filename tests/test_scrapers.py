@@ -3,8 +3,7 @@ import respx
 from httpx import Response
 from scrapers.mercadona import MercadonaScraper
 from scrapers.consum import ConsumScraper
-from unittest.mock import MagicMock
-import app.database as db
+from scrapers.base import BaseScraper
 
 
 @pytest.fixture
@@ -19,9 +18,10 @@ def consum_scraper():
 
 @respx.mock
 async def test_mercadona_scrape_success(monkeypatch, mercadona_scraper):
-    monkeypatch.setattr(
-        db, "supabase_execute", lambda q: MagicMock()
-    )
+    async def persist_noop(self, *args, **kwargs):
+        return None
+
+    monkeypatch.setattr(BaseScraper, "persist_catalog_batch", persist_noop)
 
     # Mock categorías padre
     route_cats = respx.get("https://tienda.mercadona.es/api/categories/?lang=es").mock(
@@ -85,15 +85,12 @@ async def test_mercadona_normalize_and_parse(mercadona_scraper):
     assert unit2 == "cl"
 
 
-async def _mock_supabase_execute(query_builder):
-    return MagicMock()
-
-
 @respx.mock
 async def test_consum_scrape_success(monkeypatch, consum_scraper):
-    monkeypatch.setattr(
-        db, "supabase_execute", _mock_supabase_execute
-    )
+    async def persist_noop(self, *args, **kwargs):
+        return None
+
+    monkeypatch.setattr(BaseScraper, "persist_catalog_batch", persist_noop)
 
     base_url = "https://tienda.consum.es/api/rest/V1.0/catalog/product"
 
